@@ -164,6 +164,7 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
           <CurrentClick info={cur} n={n} />
           <Program infos={infos} k={k} onSeek={(v) => { setPlaying(false); setK(v) }} />
           <Tally infos={infos} />
+          <ParticipantCard data={data} pi={trial.p} ci={ci} onItem={(id) => onNav({ chart: id, k: null })} />
         </div>
       </div>
     </div>
@@ -352,6 +353,93 @@ function TrialCard({ data, trial }: { data: Dataset; trial: Trial }) {
       <div className="mt-2 font-mono text-[11px] text-zinc-500">
         {p.id} · VLAT {pct(p.vlat)} · CALVI {pct(p.calvi)} · SGL {pct(p.sgl)}
       </div>
+    </div>
+  )
+}
+
+function ParticipantCard({ data, pi, ci, onItem }: { data: Dataset; pi: number; ci: number; onItem: (chartId: string) => void }) {
+  const p = data.participants[pi]
+  const mine = useMemo(() => {
+    const byChart = new Map<number, Trial>()
+    for (const t of data.trials) if (t.p === pi) byChart.set(t.c, t)
+    return byChart
+  }, [data, pi])
+  const ts = [...mine.values()]
+  const nOk = ts.filter((t) => t.ok).length
+  const clicks = ts.reduce((s, t) => s + nClicks(t), 0)
+  const time = ts.reduce((s, t) => s + (t.dur ?? 0), 0)
+  const d = p.demo
+  const demo: [string, string | undefined][] = [
+    ['Gender', d?.gender],
+    ['Age', d?.age],
+    ['Education', d?.education],
+    ['Vis experience', d?.experience],
+  ]
+  return (
+    <div className="rounded-lg bg-white p-3 text-sm ring-1 ring-zinc-200">
+      <div className="flex items-baseline justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Participant</span>
+        <span className="font-mono text-[11px] text-zinc-400" title={p.id}>{p.id.slice(0, 12)}…</span>
+      </div>
+
+      <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-center">
+        {([['mini-VLAT', p.vlat], ['CALVI', p.calvi], ['SGL', p.sgl]] as const).map(([label, v]) => (
+          <div key={label} className="rounded bg-zinc-50 px-1 py-1">
+            <div className="font-mono text-base tabular-nums">{pct(v)}</div>
+            <div className="text-[10.5px] text-zinc-500">{label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-2 text-[11px] text-zinc-500">
+        All items: <b className="font-medium text-zinc-700">{nOk}/{ts.length} correct</b> · {clicks} clicks · {(time / 60000).toFixed(1)} min
+      </div>
+      <div className="mt-1 flex flex-wrap gap-0.5">
+        {data.charts.map((c, i) => {
+          const t = mine.get(i)
+          const cls = !t ? 'bg-zinc-100 text-zinc-300' : t.ok ? 'bg-emerald-500 text-white' : t.status === 'answered' ? 'bg-red-500 text-white' : 'bg-zinc-300 text-zinc-600'
+          return (
+            <button
+              key={c.id}
+              disabled={!t}
+              onClick={() => onItem(c.id)}
+              title={`${c.id}: ${!t ? 'not shown' : t.ok ? 'correct' : t.status === 'answered' ? `wrong (${t.answer})` : t.status} · ${t ? nClicks(t) : 0} clicks`}
+              className={`h-4 w-4 rounded-sm text-[8px] leading-4 ${cls} ${i === ci ? 'ring-2 ring-sky-500 ring-offset-1' : ''} ${c.test === 'CALVI' && data.charts[i - 1]?.test === 'VLAT' ? 'ml-1.5' : ''}`}
+            >
+              {t && !t.ok && t.status !== 'answered' ? '–' : ''}
+            </button>
+          )
+        })}
+      </div>
+
+      <dl className="mt-2.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+        {demo.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-zinc-400">{k}</dt>
+            <dd className={v ? 'text-zinc-700' : 'text-zinc-300'}>{v ?? 'not answered'}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-2.5 text-[11px] font-medium text-zinc-500">SGL self-ratings (1–6)</div>
+      {p.sglItems ? (
+        <div className="mt-1 space-y-0.5">
+          {p.sglItems.map((v, i) => (
+            <div key={i} className="flex items-center gap-2 text-[11px]" title={data.sglPrompts[i]}>
+              <span className="w-4 shrink-0 text-right font-mono text-zinc-400">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate text-zinc-600">{data.sglPrompts[i]}</span>
+              <span className="flex shrink-0 gap-px">
+                {[1, 2, 3, 4, 5, 6].map((s) => (
+                  <span key={s} className={`h-2.5 w-2 rounded-[1px] ${v != null && s <= v ? 'bg-sky-600' : 'bg-zinc-100'}`} />
+                ))}
+              </span>
+              <span className="w-3 shrink-0 font-mono tabular-nums text-zinc-500">{v ?? '—'}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-1 text-xs text-zinc-300">not answered</div>
+      )}
     </div>
   )
 }

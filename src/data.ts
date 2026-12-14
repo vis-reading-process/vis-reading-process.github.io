@@ -22,6 +22,10 @@ export interface Participant {
   vlat: number | null
   calvi: number | null
   sgl: number | null
+  /** Demographics questionnaire (null if not answered): gender, age, education, experience. */
+  demo: { gender?: string; age?: string; education?: string; experience?: string } | null
+  /** Subjective Graph Literacy self-ratings, 10 items on a 1–6 scale (prompts in Dataset.sglPrompts). */
+  sglItems: (number | null)[] | null
 }
 
 export interface Trial {
@@ -40,6 +44,7 @@ export interface Trial {
 export interface Dataset {
   source: { paper: string; arxiv: string; osf: string; notes: string }
   charts: Chart[]
+  sglPrompts: string[]
   participants: Participant[]
   trials: Trial[]
 }

@@ -7,7 +7,7 @@ Downloads (cached in ../.osf-cache, skipped if present):
   Supplemental.zip  https://osf.io/download/qa9j3/   Sal2Lit/task.json (question text + answer options)
 
 Writes:
-  ../public/data/chang2025.json
+  ../public/data/chang2025.json   (charts, trials, and per-participant scores, demographics and SGL item answers)
   ../public/charts/<trialId>.png
 
 What the data contains: BubbleView clicks only. The study logged no hover or mouse-move data,
@@ -90,11 +90,8 @@ def main() -> None:
 
     # --- trials
     csv.field_size_limit(1 << 30)
-    rows = [
-        r
-        for r in csv.DictReader(open(paths["data.csv"], newline=""))
-        if r["trialId"].endswith(("-VLAT", "-CALVI"))
-    ]
+    all_rows = list(csv.DictReader(open(paths["data.csv"], newline="")))
+    rows = [r for r in all_rows if r["trialId"].endswith(("-VLAT", "-CALVI"))]
 
     chart_ids = sorted(
         {r["trialId"] for r in rows},
@@ -122,6 +119,22 @@ def main() -> None:
     pidx = {p: i for i, p in enumerate(pids)}
     pinfo: dict[str, dict] = {}
 
+    # --- participant-level responses: demographics (4 items) and the SGL self-assessment (10 items, 1-6)
+    extra: dict[str, dict] = {}
+    for r in all_rows:
+        tid, p = r["trialId"], r["participantId"]
+        if tid == "demographics":
+            extra.setdefault(p, {}).setdefault("demo", {})[r["responseId"]] = r["answer"]
+        elif tid == "self_assessment" and r["responseId"].startswith("SGL-item-"):
+            i = int(r["responseId"].rsplit("-", 1)[1]) - 1
+            v = r["answer"].split(" ", 1)[0]
+            sgl = extra.setdefault(p, {}).setdefault("sglItems", [None] * 10)
+            sgl[i] = int(v) if v.isdigit() else None
+    sgl_prompts: dict[int, str] = {}
+    for r in all_rows:
+        if r["trialId"] == "self_assessment" and r["responseId"].startswith("SGL-item-"):
+            sgl_prompts[int(r["responseId"].rsplit("-", 1)[1])] = r["responsePrompt"].split(": ", 1)[-1]
+
     trials = []
     n_clicks = 0
     for r in rows:
@@ -133,6 +146,8 @@ def main() -> None:
                 "vlat": num(r["vlat_score"]),
                 "calvi": num(r["calvi_score"]),
                 "sgl": num(r["SGL_score"]),
+                "demo": extra.get(p, {}).get("demo"),
+                "sglItems": extra.get(p, {}).get("sglItems"),
             },
         )
         xy: list[float] = []
@@ -168,6 +183,7 @@ def main() -> None:
             "notes": "BubbleView clicks only (no hover/mousemove logged). Clicks are ordered but untimed. xy in chart-PNG natural pixels (x / multiplier).",
         },
         "charts": charts,
+        "sglPrompts": [sgl_prompts.get(i, f"SGL item {i}") for i in range(1, 11)],
         "participants": [pinfo[p] for p in pids],
         "trials": trials,
     }
