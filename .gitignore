@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# OSF downloads (re-fetch with npm run fetch-data)
+.osf-cache
+__pycache__
