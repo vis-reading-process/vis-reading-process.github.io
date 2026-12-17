@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { pct, type Dataset, type Trial } from './data'
-import { clickInfos, GROUP_OF, GROUPS, type ChartEls, type Group, type HitsFile } from './elements'
+import { clickInfos, GROUP_OF, GROUPS, normLabel, type ChartEls, type Group, type HitsFile } from './elements'
 import type { FlowLayout, NavPatch } from './App'
 import { PathTree, type PathSeq } from './PathTree'
 
@@ -38,7 +38,6 @@ interface FlowModel {
   excluded: number // skipped / timed-out trials
 }
 
-const normLabel = (s: string) => s.replace(/\s*\(≈[^)]*\)/, '').trim()
 const shortOf = (label: string) => label.split(' · ').slice(1).join(' · ') || label
 
 function emptySide(): Side {
@@ -142,7 +141,7 @@ export function FlowView({ data, ce, hits, ci, layout, path, node, onNav }: {
   }, [model, data])
   const layoutToggle = (
     <div className="flex rounded-md bg-zinc-100 p-0.5 text-xs">
-      {([['chart', 'Over the chart'], ['tree', 'Node-link tree'], ['paths', 'Path tree · error rate']] as const).map(([v, label]) => (
+      {([['chart', 'Over the chart'], ['tree', 'Node-link tree'], ['paths', 'Path tree · accuracy']] as const).map(([v, label]) => (
         <button key={v} onClick={() => setLayout(v)} className={`rounded px-2 py-0.5 ${layout === v ? 'bg-white font-medium shadow-sm' : 'text-zinc-500'}`}>
           {label}
         </button>
@@ -154,7 +153,7 @@ export function FlowView({ data, ce, hits, ci, layout, path, node, onNav }: {
     return (
       <div className="flex flex-col gap-3">
         <div className="flex items-center">{layoutToggle}</div>
-        <PathTree key={chart.id} items={pathItems} groupOf={(k) => model.nodes.get(k)?.group ?? null} prefix={path} onPrefix={(v) => onNav({ path: v })} />
+        <PathTree key={chart.id} chart={chart} ce={ce} items={pathItems} groupOf={(k) => model.nodes.get(k)?.group ?? null} prefix={path} onPrefix={(v) => onNav({ path: v })} />
       </div>
     )
 

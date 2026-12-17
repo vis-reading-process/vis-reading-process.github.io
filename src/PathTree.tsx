@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
-import { pct } from './data'
-import { GROUP_OF, type Group } from './elements'
+import { pct, type Chart } from './data'
+import { GROUP_OF, hexRGB, maskURL, normLabel, useRaster, type ChartEls, type Group } from './elements'
 
 /**
- * Path tree colored by error rate.
+ * Path tree colored by accuracy.
  *
  * Every answered trial is a sequence of specific elements (repeats merged). The tree branches on the 1st, 2nd, 3rd... element,
- * so each node is a path prefix. Band height = number of trials that took that prefix; color = share of them that answered wrong,
- * relative to the item's overall error rate (gray = average, red = more wrong, green = fewer wrong).
+ * so each node is a path prefix. Band height = number of trials that took that prefix; color = their accuracy (share answered
+ * correctly), on one green scale from near-white (0%) to dark green (100%).
  * Branches with fewer than `minN` trials are pooled into "other". Click a node to re-root the tree on it.
  */
 
@@ -71,19 +71,24 @@ function wilson(w: number, n: number): [number, number] {
 
 const mix = (a: [number, number, number], b: [number, number, number], t: number) =>
   `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`
-const GRAY: [number, number, number] = [228, 228, 231]
-const GREENC: [number, number, number] = [26, 152, 80]
-const REDC: [number, number, number] = [215, 48, 39]
-function colorOf(p: number, base: number) {
-  if (p >= base) return mix(GRAY, REDC, Math.min(1, (p - base) / Math.max(0.05, 1 - base)))
-  return mix(GRAY, GREENC, Math.min(1, (base - p) / Math.max(0.05, base)))
+// single-hue green (ColorBrewer Greens): 0% accurate = near-white, 100% = dark green
+const G0: [number, number, number] = [247, 252, 245]
+const G1: [number, number, number] = [116, 196, 118]
+const G2: [number, number, number] = [0, 68, 27]
+function colorOf(acc: number) {
+  const t = Math.max(0, Math.min(1, acc))
+  return t < 0.5 ? mix(G0, G1, t / 0.5) : mix(G1, G2, (t - 0.5) / 0.5)
 }
+const inkOn = (acc: number) => (acc > 0.62 ? ['#ffffff', '#ecfdf5'] : ['#18181b', '#3f3f46'])
+const OUTLINE = '#f59e0b'
 
 const W = 1200
 const H = 620
 const GAP = 26
 
-export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefix }: {
+export function PathTree({ chart, ce, items, groupOf, prefix: urlPrefix, onPrefix: setPrefix }: {
+  chart: Chart
+  ce: ChartEls | undefined
   items: PathSeq[]
   groupOf: (key: string) => Group | null
   prefix: string[] // the element path the tree is re-rooted on (kept in the URL)
@@ -99,7 +104,7 @@ export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefi
   }, [items, urlPrefix])
   const [hover, setHover] = useState<TNode | null>(null)
 
-  const base = items.length ? items.filter((i) => i.wrong).length / items.length : 0
+  const base = items.length ? items.filter((i) => i.wrong).length / items.length : 0 // error rate; accuracy = 1 - base
   const sub = useMemo(() => items.filter((i) => prefix.every((k, j) => i.seq[j] === k)), [items, prefix])
   const tree = useMemo(() => build(sub, prefix, depth, minN), [sub, prefix, depth, minN])
 
@@ -168,13 +173,20 @@ export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefi
           <span className="w-5 font-mono text-xs tabular-nums">{minN}</span>
         </label>
         <div className="ml-auto flex items-center gap-2 text-[11px] text-zinc-500">
-          <span>fewer wrong</span>
-          <span className="h-2.5 w-40 rounded-full" style={{ background: `linear-gradient(90deg, ${colorOf(0, base)}, ${colorOf(base, base)}, ${colorOf(1, base)})` }} />
-          <span>more wrong</span>
-          <span className="ml-1">· gray = item average ({pct(base)} wrong)</span>
-          <span className="ml-1 inline-block h-3 w-4 rounded-sm border-2 border-zinc-900" /> 95% CI excludes average
+          <span>0% accurate</span>
+          <span className="relative h-2.5 w-44 rounded-full ring-1 ring-zinc-200" style={{ background: `linear-gradient(90deg, ${colorOf(0)}, ${colorOf(0.5)}, ${colorOf(1)})` }}>
+            <span className="absolute -top-1 h-4.5 w-0.5 bg-zinc-900" style={{ left: `${(1 - base) * 100}%` }} title="item average" />
+          </span>
+          <span>100%</span>
+          <span className="ml-1">· tick = item average ({pct(1 - base)} accurate)</span>
+          <span className="ml-1 inline-block h-3 w-4 rounded-sm border-2" style={{ borderColor: OUTLINE }} /> 95% CI excludes average
         </div>
       </div>
+
+      <ChartPeek chart={chart} ce={ce}
+        path={hover ? hover.path : prefix}
+        hot={hover && hover.key !== END && hover.key !== OTHER ? hover.path[hover.path.length - 1] ?? null : !hover ? prefix[prefix.length - 1] ?? null : null}
+        caption={hover ? pathText(hover) : prefix.length ? pathText(tree) : null} />
 
       <figure className="rounded-lg bg-white p-2 ring-1 ring-zinc-200">
         <figcaption className="mb-1.5 flex flex-wrap items-baseline gap-1 px-1 text-sm">
@@ -186,7 +198,7 @@ export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefi
             </span>
           ))}
           <span className="ml-auto text-xs text-zinc-500">
-            {tree.n} trials · {pct(tree.n ? tree.w / tree.n : 0)} wrong{prefix.length ? ' on this branch' : ''}
+            {tree.n} trials · {pct(tree.n ? 1 - tree.w / tree.n : 0)} accurate{prefix.length ? ' on this branch' : ''}
           </span>
         </figcaption>
         <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" onMouseLeave={() => setHover(null)}>
@@ -194,13 +206,15 @@ export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefi
             if (!parent || h < 0.5) return null
             const x0 = (d - 1) * rects.colW + rects.colW - GAP
             const x1 = d * rects.colW
-            return <rect key={`l${i}`} x={x0} y={y + 0.5} width={x1 - x0} height={Math.max(0, h - 1)} fill={colorOf(node.w / node.n, base)} opacity={hover && !hl.has(node) ? 0.15 : 0.45} />
+            return <rect key={`l${i}`} x={x0} y={y + 0.5} width={x1 - x0} height={Math.max(0, h - 1)} fill={colorOf(1 - node.w / node.n)} opacity={hover && !hl.has(node) ? 0.15 : 0.45} />
           })}
           {rects.out.map(({ node, d, y, h }, i) => {
             if (h < 0.5) return null
             const x = d * rects.colW
             const rw = rects.colW - GAP
             const p = node.n ? node.w / node.n : 0
+            const acc = 1 - p
+            const [ink, ink2] = inkOn(acc)
             const [lo, hi] = wilson(node.w, node.n)
             const sig = node !== tree && (lo > base || hi < base)
             const g = node.key !== END && node.key !== OTHER && node !== tree ? groupOf(node.key) : null
@@ -211,19 +225,19 @@ export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefi
             return (
               <g key={i} opacity={dim ? 0.3 : 1} className={canZoom(node) ? 'cursor-pointer' : ''}
                 onMouseEnter={() => setHover(node)} onClick={() => canZoom(node) && setPrefix(node.path)}>
-                <rect x={x} y={y + 0.5} width={rw} height={Math.max(0.5, h - 1)} rx={2} fill={colorOf(p, base)} stroke={sig ? '#18181b' : 'white'} strokeWidth={sig ? 2 : 1} />
+                <rect x={x} y={y + 0.5} width={rw} height={Math.max(0.5, h - 1)} rx={2} fill={colorOf(acc)} stroke={sig ? OUTLINE : '#e4e4e7'} strokeWidth={sig ? 2.5 : 1} />
                 {g && <rect x={x} y={y + 0.5} width={4} height={Math.max(0.5, h - 1)} fill={GROUP_OF[g].color} />}
                 {h >= 15 && (
-                  <text x={x + 8} y={y + (h >= 30 ? 14 : h / 2 + 4)} fontSize={11} fontWeight={600} fill="#18181b" pointerEvents="none">
+                  <text x={x + 8} y={y + (h >= 30 ? 14 : h / 2 + 4)} fontSize={11} fontWeight={600} fill={ink} pointerEvents="none">
                     {label}
                   </text>
                 )}
                 {h >= 30 && (
-                  <text x={x + 8} y={y + 27} fontSize={10} fill="#3f3f46" pointerEvents="none">
-                    {node.n} trials · {pct(p)} wrong
+                  <text x={x + 8} y={y + 27} fontSize={10} fill={ink2} pointerEvents="none">
+                    {node.n} trials · {pct(acc)} accurate
                   </text>
                 )}
-                <title>{`${pathText(node)}\n${node.n} trials · ${node.w} wrong (${pct(p)}, 95% CI ${pct(lo)}–${pct(hi)})\nitem average ${pct(base)} wrong${canZoom(node) ? '\nclick to re-root the tree here' : ''}`}</title>
+                <title>{`${pathText(node)}\n${node.n} trials · ${node.n - node.w} correct (${pct(acc)} accurate, 95% CI ${pct(1 - hi)}–${pct(1 - lo)})\nitem average ${pct(1 - base)} accurate${canZoom(node) ? '\nclick to re-root the tree here' : ''}`}</title>
               </g>
             )
           })}
@@ -231,7 +245,7 @@ export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefi
         <div className="mt-1 px-1 text-[11px] text-zinc-500">
           {hover ? (
             <span>
-              <span className="font-medium text-zinc-700">{pathText(hover)}</span> · {hover.n} trials · {pct(hover.n ? hover.w / hover.n : 0)} wrong
+              <span className="font-medium text-zinc-700">{pathText(hover)}</span> · {hover.n} trials · {pct(hover.n ? 1 - hover.w / hover.n : 0)} accurate
             </span>
           ) : (
             'Hover a band to see its full path. Click one to re-root the tree on it.'
@@ -240,17 +254,17 @@ export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefi
       </figure>
 
       <div className="grid gap-4 md:grid-cols-2">
-        {([['Paths with more wrong answers than average', standouts.worse], ['Paths with fewer wrong answers than average', standouts.better]] as const).map(([title, list]) => (
+        {([['Paths with lower accuracy than average', standouts.worse], ['Paths with higher accuracy than average', standouts.better]] as const).map(([title, list]) => (
           <div key={title} className="rounded-lg bg-white p-3 ring-1 ring-zinc-200">
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">{title}</div>
             {list.length === 0 && <div className="text-xs text-zinc-400">None with at least {minN} trials.</div>}
             {list.map(({ node, p, z }) => (
               <button key={pathText(node)} onClick={() => setPrefix(node.path.slice(0, -1))}
                 className="flex w-full items-baseline gap-2 rounded px-1 py-0.5 text-left text-xs hover:bg-zinc-50" title="show this branch in context">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: colorOf(p, base) }} />
+                <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: colorOf(1 - p) }} />
                 <span className="min-w-0 flex-1">{pathText(node).replace(/^start → /, '')}</span>
-                <span className="shrink-0 font-mono tabular-nums text-zinc-600">{pct(p)} of {node.n}</span>
-                <span className="w-12 shrink-0 text-right font-mono tabular-nums text-zinc-400">z {z.toFixed(1)}</span>
+                <span className="shrink-0 font-mono tabular-nums text-zinc-600">{pct(1 - p)} of {node.n}</span>
+                <span className="w-12 shrink-0 text-right font-mono tabular-nums text-zinc-400">z {(-z).toFixed(1)}</span>
               </button>
             ))}
           </div>
@@ -259,10 +273,82 @@ export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefi
 
       <p className="max-w-4xl text-xs leading-relaxed text-zinc-500">
         Each answered trial is the sequence of specific elements clicked (empty space dropped, repeats merged). The tree branches on the 1st, 2nd, 3rd… element, so every band is a path
-        prefix that a group of trials shared. Band height is the number of those trials; color is the share that answered wrong, against this item's average. "answer" bands are
-        trials that answered after that many steps; "other" pools branches with fewer than {minN} trials. A black outline means the 95% Wilson interval excludes the average, and z is
-        (rate − average) / binomial SE. Neither is corrected for the many paths compared, so treat outlines as pointers, not findings. Skipped and timed-out trials are left out.
+        prefix that a group of trials shared. Band height is the number of those trials; color is their accuracy, from near-white (0% correct) to dark green (100%). "answer" bands
+        are trials that answered after that many steps; "other" pools branches with fewer than {minN} trials. An amber outline means the 95% Wilson interval of the band's accuracy
+        excludes the item average, and z is (accuracy − average) / binomial SE. Neither is corrected for the many paths compared, so treat outlines as pointers, not findings. Skipped and timed-out trials are left out.
       </p>
     </div>
+  )
+}
+
+// ---- the chart, with the hovered band's element highlighted -------------------
+
+const HOT = '#0284c7'
+
+/** Elements per normalized label: their ids and the union of their boxes. */
+function useLabelIndex(ce: ChartEls | undefined) {
+  return useMemo(() => {
+    const m = new Map<string, { ids: Set<number>; box: [number, number, number, number] }>()
+    for (const e of ce?.elements ?? []) {
+      if (e.kind === 'plot' || e.kind === 'axis' || e.kind === 'legend') continue
+      const k = normLabel(e.label)
+      const cur = m.get(k)
+      if (!cur) m.set(k, { ids: new Set([e.id]), box: [...e.bbox] as [number, number, number, number] })
+      else {
+        cur.ids.add(e.id)
+        cur.box = [Math.min(cur.box[0], e.bbox[0]), Math.min(cur.box[1], e.bbox[1]), Math.max(cur.box[2], e.bbox[2]), Math.max(cur.box[3], e.bbox[3])]
+      }
+    }
+    return m
+  }, [ce])
+}
+
+/** Step badges sit just outside an element's top-left corner, so they don't cover its label. */
+const badgeAt = (b: [number, number, number, number], s: number): [number, number] => [b[0] - 6 * s, b[1] - 6 * s]
+
+/**
+ * The item's chart. `hot` (the hovered band's element) is tinted and boxed; the earlier steps of `path` get numbered badges,
+ * so the path reads 1 → 2 → 3 on the chart.
+ */
+function ChartPeek({ chart, ce, path, hot, caption }: { chart: Chart; ce: ChartEls | undefined; path: string[]; hot: string | null; caption: string | null }) {
+  const raster = useRaster(chart.id, ce?.scale)
+  const index = useLabelIndex(ce)
+  const hotEl = hot ? index.get(hot) : undefined
+  const tint = useMemo(() => {
+    if (!raster || !hotEl) return null
+    const col = hexRGB(HOT)
+    return maskURL(raster, (id) => (hotEl.ids.has(id) ? [...col, 150] : null) as never)
+  }, [raster, hotEl])
+  const s = chart.w / 850
+  const steps = path.map((k, i) => ({ k, i, el: index.get(k) })).filter((x) => x.el)
+
+  return (
+    <figure className="sticky -top-4 z-10 rounded-lg bg-white p-2 shadow-sm ring-1 ring-zinc-200">
+      <div className="mb-1 min-h-4 px-1 text-[11px] text-zinc-500">
+        {caption ? <span className="font-medium text-zinc-700">{caption}</span> : 'Hover a band below to highlight its element here. Numbers mark the earlier steps of its path.'}
+      </div>
+      <svg viewBox={`0 0 ${chart.w} ${chart.h}`} className="mx-auto block max-h-[32vh] w-full">
+        <image href={`/charts/${chart.id}.png`} width={chart.w} height={chart.h} opacity={hot || steps.length ? 0.55 : 1} />
+        {tint && <image href={tint} width={chart.w} height={chart.h} style={{ imageRendering: 'pixelated' }} />}
+        {hotEl && (
+          <rect x={hotEl.box[0] - 4 * s} y={hotEl.box[1] - 4 * s} width={hotEl.box[2] - hotEl.box[0] + 8 * s} height={hotEl.box[3] - hotEl.box[1] + 8 * s}
+            rx={3 * s} fill="none" stroke={HOT} strokeWidth={2.5 * s} />
+        )}
+        {steps.length > 1 && (
+          <polyline points={steps.map(({ el }) => { const [x, y] = badgeAt(el!.box, s); return `${x},${y}` }).join(' ')}
+            fill="none" stroke="#18181b" strokeOpacity={0.45} strokeWidth={1.6 * s} strokeDasharray={`${5 * s} ${4 * s}`} />
+        )}
+        {steps.map(({ k, i, el }) => {
+          const [cx, cy] = badgeAt(el!.box, s)
+          const isHot = k === hot && i === path.length - 1
+          return (
+            <g key={i}>
+              <circle cx={cx} cy={cy} r={13 * s} fill={isHot ? HOT : '#18181b'} stroke="white" strokeWidth={1.5 * s} />
+              <text x={cx} y={cy + 5 * s} textAnchor="middle" fontSize={14 * s} fontWeight={700} fill="white">{i + 1}</text>
+            </g>
+          )
+        })}
+      </svg>
+    </figure>
   )
 }

@@ -117,6 +117,9 @@ export function clickInfos(t: Trial, ce: ChartEls | undefined, hit: [number[], n
   return out
 }
 
+/** An element's label without its value estimate, e.g. "top of bar · Japan (≈52.1)" -> "top of bar · Japan". Elements with the same normalized label are one state. */
+export const normLabel = (s: string) => s.replace(/\s*\(≈[^)]*\)/, '').trim()
+
 /** Consecutive clicks on the same element collapse into one step of the "program". */
 export interface Run {
   from: number
