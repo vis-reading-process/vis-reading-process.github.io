@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { FlowView } from './Flow'
 import { bubbleR, nClicks, pct, secs, type Dataset, type Trial } from './data'
 import {
   clickInfos, GROUP_OF, GROUPS, groupOf, hexRGB, idAt, maskURL, runs, useRaster,
@@ -35,6 +36,7 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
   const [speed, setSpeed] = useState(4)
   const [view, setView] = useState<View>('seen')
   const [trail, setTrail] = useState(true)
+  const [agg, setAgg] = useState(false)
   const gap = trial.dur && n ? trial.dur / n : 600
 
   useEffect(() => {
@@ -68,6 +70,7 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
         '1': () => setView('seen'),
         '2': () => setView('clear'),
         '3': () => setView('elements'),
+        t: () => setAgg((x) => !x),
       }
       const f = map[e.key]
       if (!f) return
@@ -79,6 +82,22 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
   })
 
   const cur = k > 0 ? infos[k - 1] : null
+
+  const viewToggle = (
+    <div className="ml-auto flex rounded-md bg-zinc-100 p-0.5 text-xs">
+      {(
+        [
+          ['seen', 'As seen'],
+          ['clear', 'Clicks on chart'],
+          ['elements', 'Element map'],
+        ] as const
+      ).map(([v, label]) => (
+        <button key={v} onClick={() => setView(v)} className={`rounded px-2 py-0.5 ${view === v ? 'bg-white font-medium shadow-sm' : 'text-zinc-500'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
 
   return (
     <div className="flex flex-col gap-3">
@@ -107,9 +126,19 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
         <span className="text-xs text-zinc-400">
           {selPos + 1} / {trials.length}
         </span>
-        <span className="ml-auto text-[11px] text-zinc-400">← → step · space play · ↑ ↓ participant · [ ] item · 1 2 3 view</span>
+        <div className="ml-1 flex rounded-md bg-zinc-100 p-0.5 text-xs">
+          {([[false, 'This participant'], [true, 'All participants · transitions']] as const).map(([v, label]) => (
+            <button key={label} onClick={() => setAgg(v)} title="t" className={`rounded px-2 py-0.5 ${agg === v ? 'bg-white font-medium shadow-sm' : 'text-zinc-500'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="ml-auto text-[11px] text-zinc-400">← → step · space play · ↑ ↓ participant · [ ] item · 1 2 3 view · t transitions</span>
       </div>
 
+      {agg ? (
+        <FlowView data={data} ce={ce} hits={hits} ci={ci} />
+      ) : (
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
         <div className="flex min-w-0 flex-col gap-2">
           {/* transport */}
@@ -133,19 +162,7 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
                 <option key={s} value={s}>{s}×</option>
               ))}
             </select>
-            <div className="ml-auto flex rounded-md bg-zinc-100 p-0.5 text-xs">
-              {(
-                [
-                  ['seen', 'As seen'],
-                  ['clear', 'Clicks on chart'],
-                  ['elements', 'Element map'],
-                ] as const
-              ).map(([v, label]) => (
-                <button key={v} onClick={() => setView(v)} className={`rounded px-2 py-0.5 ${view === v ? 'bg-white font-medium shadow-sm' : 'text-zinc-500'}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            {viewToggle}
             <label className="flex items-center gap-1 text-xs text-zinc-600">
               <input type="checkbox" checked={trail} onChange={(e) => setTrail(e.target.checked)} /> trail
             </label>
@@ -167,6 +184,7 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
           <ParticipantCard data={data} pi={trial.p} ci={ci} onItem={(id) => onNav({ chart: id, k: null })} />
         </div>
       </div>
+      )}
     </div>
   )
 }
