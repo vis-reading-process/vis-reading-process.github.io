@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { pct, type Dataset, type Trial } from './data'
 import { clickInfos, GROUP_OF, GROUPS, type ChartEls, type Group, type HitsFile } from './elements'
+import { PathTree, type PathSeq } from './PathTree'
 
 /**
  * Element-to-element transitions on one item.
@@ -90,7 +91,7 @@ const prob = (s: Side, a: string, b: string) => {
   return { n, p: tot ? n / tot : 0, tot }
 }
 
-type Layout = 'chart' | 'tree'
+type Layout = 'chart' | 'tree' | 'paths'
 type Edge = { a: string; b: string; p: number; n: number }
 const GREEN = '#0a8f2a'
 const RED = '#d0353a'
@@ -126,17 +127,36 @@ export function FlowView({ data, ce, hits, ci }: { data: Dataset; ce: ChartEls |
     ['Correct', model.ok, GREEN],
     ['Wrong', model.bad, RED],
   ] as const
+  const pathItems = useMemo<PathSeq[]>(() => {
+    const out: PathSeq[] = []
+    for (const [i, seq] of model.seqOf) {
+      const t = data.trials[i]
+      if (t.status === 'answered') out.push({ seq, wrong: !t.ok })
+    }
+    return out
+  }, [model, data])
+  const layoutToggle = (
+    <div className="flex rounded-md bg-zinc-100 p-0.5 text-xs">
+      {([['chart', 'Over the chart'], ['tree', 'Node-link tree'], ['paths', 'Path tree · error rate']] as const).map(([v, label]) => (
+        <button key={v} onClick={() => setLayout(v)} className={`rounded px-2 py-0.5 ${layout === v ? 'bg-white font-medium shadow-sm' : 'text-zinc-500'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (layout === 'paths')
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center">{layoutToggle}</div>
+        <PathTree key={chart.id} items={pathItems} groupOf={(k) => model.nodes.get(k)?.group ?? null} />
+      </div>
+    )
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <div className="flex rounded-md bg-zinc-100 p-0.5 text-xs">
-          {([['chart', 'Over the chart'], ['tree', 'Node-link tree']] as const).map(([v, label]) => (
-            <button key={v} onClick={() => setLayout(v)} className={`rounded px-2 py-0.5 ${layout === v ? 'bg-white font-medium shadow-sm' : 'text-zinc-500'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
+        {layoutToggle}
         <label className="flex items-center gap-1.5 text-zinc-600">
           min P
           <input type="range" min={0} max={0.6} step={0.01} value={minP} onChange={(e) => setMinP(+e.target.value)} className="w-28" />
