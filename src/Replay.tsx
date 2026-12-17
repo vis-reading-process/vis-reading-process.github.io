@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { FlowLayout, NavPatch } from './App'
 import { FlowView } from './Flow'
 import { bubbleR, nClicks, pct, secs, type Dataset, type Trial } from './data'
 import {
@@ -15,11 +16,15 @@ export interface ReplayProps {
   ci: number
   pid: string | null
   step: number | null
-  onNav: (n: { chart?: string; p?: string | null; k?: number | null }) => void
+  onNav: (n: NavPatch) => void
+  agg: boolean
+  layout: FlowLayout
+  path: string[]
+  node: string | null
 }
 
 /** One participant x one item: step through the clicks and see what was revealed and what each click was on. */
-export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
+export function Replay({ data, els, hits, ci, pid, step, onNav, agg, layout, path, node }: ReplayProps) {
   const chart = data.charts[ci]
   const ce = els[chart.id]
   const trials = useMemo(() => data.trials.map((t, i) => ({ t, i })).filter(({ t }) => t.c === ci), [data, ci])
@@ -36,7 +41,7 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
   const [speed, setSpeed] = useState(4)
   const [view, setView] = useState<View>('seen')
   const [trail, setTrail] = useState(true)
-  const [agg, setAgg] = useState(false)
+  const setAgg = (v: boolean) => onNav({ agg: v })
   const gap = trial.dur && n ? trial.dur / n : 600
 
   useEffect(() => {
@@ -70,7 +75,7 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
         '1': () => setView('seen'),
         '2': () => setView('clear'),
         '3': () => setView('elements'),
-        t: () => setAgg((x) => !x),
+        t: () => setAgg(!agg),
       }
       const f = map[e.key]
       if (!f) return
@@ -137,7 +142,7 @@ export function Replay({ data, els, hits, ci, pid, step, onNav }: ReplayProps) {
       </div>
 
       {agg ? (
-        <FlowView data={data} ce={ce} hits={hits} ci={ci} />
+        <FlowView data={data} ce={ce} hits={hits} ci={ci} layout={layout} path={path} node={node} onNav={onNav} />
       ) : (
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
         <div className="flex min-w-0 flex-col gap-2">

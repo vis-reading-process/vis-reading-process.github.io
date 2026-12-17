@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { pct, type Dataset, type Trial } from './data'
 import { clickInfos, GROUP_OF, GROUPS, type ChartEls, type Group, type HitsFile } from './elements'
+import type { FlowLayout, NavPatch } from './App'
 import { PathTree, type PathSeq } from './PathTree'
 
 /**
@@ -91,7 +92,6 @@ const prob = (s: Side, a: string, b: string) => {
   return { n, p: tot ? n / tot : 0, tot }
 }
 
-type Layout = 'chart' | 'tree' | 'paths'
 type Edge = { a: string; b: string; p: number; n: number }
 const GREEN = '#0a8f2a'
 const RED = '#d0353a'
@@ -113,14 +113,19 @@ function filterEdges(side: Side, minP: number, minN: number, ends: boolean): Edg
 const occ = (side: Side, k: string) => (k === END ? side.n : side.outN.get(k) ?? 0)
 const p0 = (v: number) => `${Math.round(v * 100)}%`
 
-export function FlowView({ data, ce, hits, ci }: { data: Dataset; ce: ChartEls | undefined; hits: HitsFile; ci: number }) {
+export function FlowView({ data, ce, hits, ci, layout, path, node, onNav }: {
+  data: Dataset; ce: ChartEls | undefined; hits: HitsFile; ci: number
+  layout: FlowLayout; path: string[]; node: string | null; onNav: (n: NavPatch) => void
+}) {
   const chart = data.charts[ci]
   const model = useMemo(() => buildFlow(data, ce, hits, ci), [data, ce, hits, ci])
-  const [layout, setLayout] = useState<Layout>('chart')
+  const setLayout = (v: FlowLayout) => onNav({ layout: v })
   const [minP, setMinP] = useState(0.15)
   const [minN, setMinN] = useState(3)
   const [ends, setEnds] = useState(true)
-  const [focus, setFocus] = useState<string | null>(null)
+  // ignore a node from the URL that this item doesn't have
+  const focus = node && (model.nodes.has(node) || node === START || node === END) ? node : null
+  const setFocus = (k: string | null) => onNav({ node: k })
   const [hover, setHover] = useState<string | null>(null)
   const f = hover ?? focus
   const sides = [
@@ -149,7 +154,7 @@ export function FlowView({ data, ce, hits, ci }: { data: Dataset; ce: ChartEls |
     return (
       <div className="flex flex-col gap-3">
         <div className="flex items-center">{layoutToggle}</div>
-        <PathTree key={chart.id} items={pathItems} groupOf={(k) => model.nodes.get(k)?.group ?? null} />
+        <PathTree key={chart.id} items={pathItems} groupOf={(k) => model.nodes.get(k)?.group ?? null} prefix={path} onPrefix={(v) => onNav({ path: v })} />
       </div>
     )
 
@@ -186,7 +191,7 @@ export function FlowView({ data, ce, hits, ci }: { data: Dataset; ce: ChartEls |
           const common = {
             title, side, color, model, edges, focus: f,
             onHover: setHover,
-            onFocus: (k: string) => setFocus((cur) => (cur === k ? null : k)),
+            onFocus: (k: string) => setFocus(focus === k ? null : k),
             onClear: () => setFocus(null),
           }
           return (

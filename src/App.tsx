@@ -6,24 +6,49 @@ import { loadElements, type ElementsFile, type HitsFile } from './elements'
 import { Replay } from './Replay'
 
 type Mode = 'replay' | 'browse' | 'aggregate'
+export type FlowLayout = 'chart' | 'tree' | 'paths'
 interface Nav {
   chart: string | null
   mode: Mode
   p: string | null
   k: number | null
+  agg: boolean // replay page: "All participants · transitions" instead of one trace
+  layout: FlowLayout
+  path: string[] // path tree: the prefix it is re-rooted on
+  node: string | null // transition graphs: the focused element
 }
+export type NavPatch = Partial<Omit<Nav, 'mode'>>
+const PATH_SEP = ' > '
 
-/** Hash state: #/<chartId>/<mode>?p=<participantId>&k=<click> */
+/**
+ * Hash state: #/<chartId>/<mode>?p=<participantId>&k=<click>
+ * plus, for the transitions view on the replay page: &v=transitions&layout=chart|tree|paths&node=<element>&path=<el1 > el2 > ...>
+ */
 function readHash(): Nav {
   const m = /^#\/([^/?]*)(?:\/(replay|browse|aggregate))?(?:\?(.*))?/.exec(window.location.hash)
   const q = new URLSearchParams(m?.[3] ?? '')
   const k = q.get('k')
-  return { chart: m?.[1] || null, mode: (m?.[2] as Mode) ?? 'replay', p: q.get('p'), k: k == null ? null : +k }
+  const layout = q.get('layout')
+  return {
+    chart: m?.[1] ? decodeURIComponent(m[1]) : null,
+    mode: (m?.[2] as Mode) ?? 'replay',
+    p: q.get('p'),
+    k: k == null ? null : +k,
+    agg: q.get('v') === 'transitions',
+    layout: layout === 'tree' || layout === 'paths' ? layout : 'chart',
+    path: q.get('path')?.split(PATH_SEP).filter(Boolean) ?? [],
+    node: q.get('node'),
+  }
 }
 function writeHash(n: Nav) {
   const q = new URLSearchParams()
   if (n.p) q.set('p', n.p)
-  if (n.k != null) q.set('k', String(n.k))
+  if (n.mode === 'replay' && n.agg) {
+    q.set('v', 'transitions')
+    q.set('layout', n.layout)
+    if (n.layout === 'paths' && n.path.length) q.set('path', n.path.join(PATH_SEP))
+    if (n.layout !== 'paths' && n.node) q.set('node', n.node)
+  } else if (n.k != null) q.set('k', String(n.k))
   const qs = q.toString()
   return `#/${n.chart ?? ''}/${n.mode}${qs ? `?${qs}` : ''}`
 }
@@ -49,7 +74,12 @@ export function App() {
     if (h !== window.location.hash) history.replaceState(null, '', h)
   }, [nav])
 
-  const go = useCallback((n: Partial<Nav>) => setNav((cur) => ({ ...cur, ...n })), [])
+  // element labels are per chart, so a new chart drops the focused node and the path-tree prefix
+  const go = useCallback(
+    (n: Partial<Nav>) =>
+      setNav((cur) => ({ ...cur, ...(n.chart != null && n.chart !== cur.chart ? { path: [], node: null } : {}), ...n })),
+    [],
+  )
 
   const stats = useMemo(() => {
     if (!data) return []
@@ -143,7 +173,8 @@ export function App() {
             </div>
           </div>
           {nav.mode === 'aggregate' && <AggregateView data={data} ci={ci} />}
-          {nav.mode === 'replay' && <Replay data={data} els={elData.els} hits={elData.hits} ci={ci} pid={nav.p} step={nav.k} onNav={go} />}
+          {nav.mode === 'replay' && <Replay data={data} els={elData.els} hits={elData.hits} ci={ci} pid={nav.p} step={nav.k} onNav={go}
+              agg={nav.agg} layout={nav.layout} path={nav.path} node={nav.node} />}
           {nav.mode === 'browse' && (
             <Browse data={data} els={elData.els} hits={elData.hits} ci={ci} pid={nav.p} onNav={go} onOpen={(chart, p, k) => go({ mode: 'replay', chart, p, k })} />
           )}

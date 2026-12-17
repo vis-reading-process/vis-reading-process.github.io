@@ -83,10 +83,20 @@ const W = 1200
 const H = 620
 const GAP = 26
 
-export function PathTree({ items, groupOf }: { items: PathSeq[]; groupOf: (key: string) => Group | null }) {
+export function PathTree({ items, groupOf, prefix: urlPrefix, onPrefix: setPrefix }: {
+  items: PathSeq[]
+  groupOf: (key: string) => Group | null
+  prefix: string[] // the element path the tree is re-rooted on (kept in the URL)
+  onPrefix: (p: string[]) => void
+}) {
   const [depth, setDepth] = useState(5)
   const [minN, setMinN] = useState(5)
-  const [prefix, setPrefix] = useState<string[]>([])
+  // a prefix from the URL that no trial took (e.g. edited by hand) falls back to its longest existing part
+  const prefix = useMemo(() => {
+    let k = urlPrefix.length
+    while (k > 0 && !items.some((i) => urlPrefix.slice(0, k).every((e, j) => i.seq[j] === e))) k--
+    return urlPrefix.slice(0, k)
+  }, [items, urlPrefix])
   const [hover, setHover] = useState<TNode | null>(null)
 
   const base = items.length ? items.filter((i) => i.wrong).length / items.length : 0
